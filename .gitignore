@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local project context (not tracked)
+CONTEXT.md
+CLAUDE.local.md
