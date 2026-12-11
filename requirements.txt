@@ -1,0 +1,44 @@
+# --- Core framework ---
+Django>=5.2,<6.0                      # 5.2 LTS
+djangorestframework>=3.16,<4.0
+django-filter>=25.1                   # product search: sku, title (icontains), category, price range
+django-cors-headers>=4.7
+
+# --- API docs (OpenAPI 3 / Swagger UI) ---
+drf-spectacular>=0.28
+
+# --- Authentication / authorization (users, RBAC, sessions, API auth) ---
+djangorestframework-simplejwt>=5.5
+
+# --- Persistence: MariaDB (requires system libs: libmariadb-dev / pkg-config) ---
+mysqlclient>=2.2
+
+# --- Redis: cache, sessions, Celery broker ---
+redis>=5.2
+django-redis>=5.4
+
+# --- Async tasks (Celery with Redis broker, no RabbitMQ) ---
+celery[redis]>=5.5,<6.0
+django-celery-results>=2.6            # task results stored via Django ORM
+django-celery-beat>=2.8               # periodic tasks (e.g. hot-products reports)
+
+# --- Images management ---
+Pillow>=11.0                          # ImageField validation / thumbnails
+# django-storages[s3]>=1.14           # uncomment to switch image storage to S3
+
+# --- Configuration ---
+django-environ>=0.12
+
+# --- Logging & tracing ---
+python-json-logger>=3.2               # structured JSON logs for monitoring
+opentelemetry-api>=1.30
+opentelemetry-sdk>=1.30
+opentelemetry-exporter-otlp>=1.30
+opentelemetry-instrumentation-django>=0.51b0
+opentelemetry-instrumentation-celery>=0.51b0
+opentelemetry-instrumentation-redis>=0.51b0
+opentelemetry-instrumentation-mysqlclient>=0.51b0
+opentelemetry-instrumentation-logging>=0.51b0
+
+# --- Production server ---
+gunicorn>=23.0

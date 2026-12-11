@@ -59,9 +59,17 @@ Simple Python webservice which expose API for managing products
 - API: CRUD for Tag, Add tag to products, Remove tag from products, Get products by tags
 
 ### 10. Add related products functionality (optional)
-- model for RELATION: title, priority
-- model for PRODUCT_RELATION: relation_id, product_id
-- API CRUD for RELATION
-- API for get related product for product by relation (relation is optional - group by relations)
+- Relation is a group of related products (e.g. recommended products, users also viewed, promo actions)
+- Group title is chosen by the administrator / operator and is not unique; one product can be in many groups, including groups with the same title
+- model for RELATION: title, type, priority, active_from, active_to
+  - type: RECOMMENDED, ALSO_VIEWED, PROMO, CUSTOM - informational only for now
+  - active_from / active_to: optional validity period (e.g. Easter / Black Friday promo actions); only active relations are returned in public API
+- model for PRODUCT_RELATION: relation_id, product_id (unique together)
+- API CRUD for RELATION, add / remove products to relation
+- API for get related products for product, title is optional filter:
+  - find active relation ids by product_id (and title, if given)
+  - find all products in those relations, excluding the product itself
+  - result is array of groups (one per relation, not merged by title) with products, sorted by priority (highest first)
+  - client decides which groups to use (e.g. only the highest-priority group with a given title)
 ### 11. Packaging
 
