@@ -29,7 +29,7 @@ Simple Python webservice which expose API for managing products
 - Create roles: ADMINISTRATOR, PRODUCT-MANAGER, MERCHANDISER, ANALYST, USER 
 
 ### 4. Category and Product data models
-- Category: name, parent_category
+- Category: name, description, parent_category
 - Product: sku, title, description, price, category, thumbnail_accessor, created_on, modified_on, created_by, modified_by, version
 - Product_image: product_id, image_id, type
 - Image: id, name, title, accessor, created_on, created_by
