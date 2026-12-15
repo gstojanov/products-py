@@ -4,6 +4,7 @@ from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.response import Response
 
+from apps.accounts.permissions import IsCategoryAdmin
 from apps.core.locks import named_lock
 from apps.catalog.api.category_mixins import CategoryAdminMixin
 from apps.catalog.api.category_serializers import CategoryCreateRequest, CategoryUpdateRequest, CategoryResponse
@@ -18,6 +19,7 @@ class CategoryAdminViewSet(CategoryAdminMixin, viewsets.ViewSet):
     # Routing: {id} is an <int:pk> path converter: anything else is 404 from the URL resolver
     # (not 500 from the ORM), and Swagger documents it as an integer.
     lookup_value_converter = 'int'
+    permission_classes = [IsCategoryAdmin]
 
     CATEGORY_LOCK_NAME = 'catalog_category_tree'
 

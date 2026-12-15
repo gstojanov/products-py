@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+from datetime import timedelta
 from pathlib import Path
 
 import environ
@@ -26,7 +27,8 @@ environ.Env.read_env(BASE_DIR / '.env')
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-m6oamz_uqhg1t0dqu$p60wt=6tycw&@!-1ed1*5vr#*f_2mat='
+# Also signs the JWT tokens. Set SECRET_KEY in the environment for any non-local environment.
+SECRET_KEY = env('SECRET_KEY', default='django-insecure-m6oamz_uqhg1t0dqu$p60wt=6tycw&@!-1ed1*5vr#*f_2mat=')
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
@@ -45,6 +47,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     # Third-party
     'rest_framework',
+    'rest_framework_simplejwt.token_blacklist',
     'drf_spectacular',
     # Project apps (dependencies point one way: core <- accounts <- attachments <- catalog <- P2 apps)
     'apps.core',
@@ -60,6 +63,24 @@ AUTH_USER_MODEL = 'accounts.User'
 
 REST_FRAMEWORK = {
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework_simplejwt.authentication.JWTAuthentication',   # Authorization: Bearer <access token>
+    ],
+    # Secure by default: every endpoint needs a logged-in user unless it sets its own permission_classes
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.IsAuthenticated',
+    ],
+}
+
+# Local development only: migration accounts.0003_test_users creates test users (password 1234)
+CREATE_TEST_USERS = env.bool('CREATE_TEST_USERS', default=False)
+
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=1),
+    'ROTATE_REFRESH_TOKENS': True,        # refresh returns a new refresh token too
+    'BLACKLIST_AFTER_ROTATION': True,     # ... and the old one can't be used again
+    'UPDATE_LAST_LOGIN': True,
 }
 
 SPECTACULAR_SETTINGS = {
@@ -136,6 +157,9 @@ CACHES = {
         },
     }
 }
+
+# Sessions (used by the Django admin; the API uses JWT) are stored in Redis through the cache above
+SESSION_ENGINE = 'django.contrib.sessions.backends.cache'
 
 
 # Password validation
