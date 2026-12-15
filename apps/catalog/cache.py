@@ -72,6 +72,23 @@ class CategoryCache:
             return self._build(generation)['tree']
         return json.loads(raw)
 
+    def with_descendants(self, category_ids):
+        """The given category ids plus the ids of all their subcategories, at any depth.
+        Unknown ids are kept as they are: they match nothing when used in a filter."""
+        result = set()
+        for id in category_ids:
+            result.add(int(id))
+
+        def walk(nodes):
+            for node in nodes:
+                if (node['id'] in result):
+                    for child in node['children']:
+                        result.add(child['id'])
+                walk(node['children'])
+
+        walk(self.get_tree())
+        return result
+
     # --- Invalidation ------------------------------------------------------------------
 
     def invalidate(self):

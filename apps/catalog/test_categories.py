@@ -7,8 +7,8 @@ from django.db import connection, transaction
 from django.test import TestCase, TransactionTestCase
 from rest_framework.test import APIRequestFactory
 
-from apps.catalog.api.admin_views import CategoryAdminViewSet
-from apps.catalog.api.public_views import CategoryPublicViewSet
+from apps.catalog.api.category_admin_views import CategoryAdminViewSet
+from apps.catalog.api.category_public_views import CategoryPublicViewSet
 from apps.catalog.cache import category_cache
 from apps.catalog.models import Category
 

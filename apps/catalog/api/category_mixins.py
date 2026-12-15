@@ -2,7 +2,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 
-from apps.catalog.api.serializers import CategoryCreateRequest, CategoryUpdateRequest, CategoryResponse
+from apps.catalog.api.category_serializers import CategoryCreateRequest, CategoryUpdateRequest, CategoryResponse
 
 
 class CategoryAdminMixin:

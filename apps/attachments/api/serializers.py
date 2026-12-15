@@ -1,13 +1,20 @@
 from django.conf import settings
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.attachments.models import ALLOWED_FILE_TYPES
 from apps.attachments.validation import detect_content_type
 
 
+@extend_schema_field(OpenApiTypes.BINARY)
+class UploadFileField(serializers.FileField):
+    """A FileField shown in Swagger as a file chooser (binary), not as a URI string."""
+
+
 class AttachmentCreateRequest(serializers.Serializer):
     """multipart/form-data upload."""
-    file = serializers.FileField()
+    file = UploadFileField()
     name = serializers.CharField(max_length=255, required=False)     # default: the uploaded file name
     description = serializers.CharField(max_length=1024, required=False, allow_blank=True)
 
