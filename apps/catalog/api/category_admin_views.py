@@ -6,7 +6,7 @@ from rest_framework.response import Response
 
 from apps.core.locks import named_lock
 from apps.catalog.api.category_mixins import CategoryAdminMixin
-from apps.catalog.api.serializers import CategoryCreateRequest, CategoryUpdateRequest, CategoryResponse
+from apps.catalog.api.category_serializers import CategoryCreateRequest, CategoryUpdateRequest, CategoryResponse
 from apps.catalog.models import Category
 from apps.catalog.cache import category_cache
 
