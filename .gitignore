@@ -225,3 +225,6 @@ __marimo__/
 # Local project context (not tracked)
 CONTEXT.md
 CLAUDE.local.md
+
+# Uploaded files (local storage)
+media/

@@ -1,6 +1,6 @@
 from django.apps import AppConfig
 
 
-class ImagesConfig(AppConfig):
+class AttachmentsConfig(AppConfig):
     default_auto_field = 'django.db.models.BigAutoField'
-    name = 'apps.images'
+    name = 'apps.attachments'
