@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 from pathlib import Path
 
 import environ
+from celery.schedules import crontab
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -45,10 +46,10 @@ INSTALLED_APPS = [
     # Third-party
     'rest_framework',
     'drf_spectacular',
-    # Project apps (dependencies point one way: core <- accounts <- images <- catalog <- P2 apps)
+    # Project apps (dependencies point one way: core <- accounts <- attachments <- catalog <- P2 apps)
     'apps.core',
     'apps.accounts',
-    'apps.images',
+    'apps.attachments',
     'apps.catalog',
     'apps.analytics',
     'apps.tags',
@@ -177,3 +178,21 @@ STATIC_URL = 'static/'
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Uploaded files (attachments). File system now; S3 later by changing STORAGES['default'].
+MEDIA_ROOT = env('MEDIA_ROOT', default=str(BASE_DIR / 'media'))
+MEDIA_URL = '/media/'
+
+ATTACHMENT_MAX_SIZE = env.int('ATTACHMENT_MAX_SIZE', default=10 * 1024 * 1024)   # bytes
+# Unused attachments (no product relation, not a logo) older than this are deleted by the cleanup task
+ATTACHMENT_ORPHAN_AGE_HOURS = 24
+
+# Celery: Redis as broker (a separate Redis database from the cache)
+CELERY_BROKER_URL = env('CELERY_BROKER_URL', default='redis://127.0.0.1:6379/1')
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_BEAT_SCHEDULE = {
+    'delete-orphan-attachments': {
+        'task': 'apps.attachments.tasks.delete_orphan_attachments',
+        'schedule': crontab(hour=3, minute=0),  # every day at 03:00 (CELERY_TIMEZONE)
+    },
+}
