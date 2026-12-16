@@ -1,0 +1,18 @@
+# Never in the image: secrets, local environment, local data, private notes
+.env
+.venv
+.git
+.gitignore
+media/
+staticfiles/
+db.sqlite3
+**/__pycache__/
+*.py[cod]
+CONTEXT.md
+CLAUDE.local.md
+.claude/
+.vscode/
+.idea/
+Dockerfile
+compose.yaml
+.dockerignore

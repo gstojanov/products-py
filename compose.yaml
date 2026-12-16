@@ -1,0 +1,102 @@
+# Local run of the whole service: docker compose up --build
+# Web: http://localhost:8000 (Swagger UI: /api/docs/). MariaDB and Redis are reachable only inside
+# this compose network, so they don't clash with servers on the host.
+
+name: products-py
+
+# Shared by every container that runs the application image
+x-app: &app
+  build: .
+  image: products-py:local
+  environment:
+    DEBUG: "true"                     # local run: error details, and /media/ (uploads) served by Django
+    ALLOWED_HOSTS: localhost,127.0.0.1
+    DB_HOST: mariadb
+    DB_PORT: "3306"
+    DB_NAME: products
+    DB_USER: products
+    DB_PASSWORD: ${DOCKER_DB_PASSWORD:-products}
+    REDIS_URL: redis://redis:6379/0
+    CELERY_BROKER_URL: redis://redis:6379/1
+    MEDIA_ROOT: /data/media
+    CREATE_TEST_USERS: ${CREATE_TEST_USERS:-false}
+  volumes:
+    - media:/data/media
+  restart: unless-stopped
+
+services:
+  mariadb:
+    image: mariadb:11.8
+    command: [--character-set-server=utf8mb4, --collation-server=utf8mb4_uca1400_ai_ci]
+    environment:
+      MARIADB_DATABASE: products
+      MARIADB_USER: products
+      MARIADB_PASSWORD: ${DOCKER_DB_PASSWORD:-products}
+      MARIADB_ROOT_PASSWORD: ${DOCKER_DB_ROOT_PASSWORD:-root}
+    volumes:
+      - mariadb-data:/var/lib/mysql
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine           # cache and Celery broker; no persistence needed
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # One-off: creates / updates the tables, then exits. The other app containers wait for it.
+  migrate:
+    <<: *app
+    command: [python, manage.py, migrate, --noinput, -v, "0"]   # -v 0: only the JSON log lines
+    restart: "no"
+    depends_on:
+      mariadb:
+        condition: service_healthy
+
+  web:
+    <<: *app
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started    # optional for the API: without it categories come from the database
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready/', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # Runs the tasks (e.g. the daily cleanup of unused attachments, which deletes files: needs the volume)
+  worker:
+    <<: *app
+    command: [celery, -A, config, --quiet, worker, --concurrency, "2"]   # --quiet: no text banner
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Scheduler: sends the periodic tasks to the worker. Exactly one instance.
+  beat:
+    <<: *app
+    command: [celery, -A, config, --quiet, beat, --schedule, /tmp/celerybeat-schedule]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+volumes:
+  mariadb-data:                       # database files, kept across restarts
+  media:                              # uploaded attachments, kept across restarts

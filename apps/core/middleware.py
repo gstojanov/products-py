@@ -1,4 +1,4 @@
-"""Logs every request (except health probes).
+"""Logs every request (except health probes and static files).
 
 - One summary line per request: method, path, status, duration, user. INFO on success;
   ERROR for 4xx on the API and for 5xx; WARNING for 4xx elsewhere (e.g. scanners hitting
@@ -18,6 +18,7 @@ API_PREFIX = '/api/v1/'
 AUTH_PREFIX = '/api/v1/auth/'       # bodies hold passwords and tokens: never logged
 MAX_BODY = 2048                     # characters logged
 MAX_READ = 64 * 1024                # bytes; larger request bodies are not read for logging
+NOT_LOGGED = ('/health/', '/static/')   # probes and static files: no noise, no database query
 
 
 class RequestLogMiddleware:
@@ -26,7 +27,7 @@ class RequestLogMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        if request.path.startswith('/health/'):     # probes: no noise, no database query
+        if request.path.startswith(NOT_LOGGED):
             return self.get_response(request)
 
         refresh_log_level()

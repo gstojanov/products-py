@@ -10,6 +10,7 @@ This module is imported while logging is configured: no model imports at module 
 import logging
 import os
 import socket
+import sys
 import time
 from datetime import datetime, timezone
 
@@ -48,6 +49,16 @@ def refresh_log_level():
     logging.getLogger('apps').setLevel(level)
     if problem:
         logger.warning('Log level set to %s: %s', level, problem)
+
+
+def log_uncaught_exceptions(logger_name='apps.core'):
+    """An exception that ends the process is logged as JSON instead of printed as plain text."""
+    def hook(error_type, error, tb):
+        if issubclass(error_type, KeyboardInterrupt):
+            return sys.__excepthook__(error_type, error, tb)
+        logging.getLogger(logger_name).critical('Uncaught exception', exc_info=(error_type, error, tb))
+
+    sys.excepthook = hook
 
 
 class ContextFilter(logging.Filter):
