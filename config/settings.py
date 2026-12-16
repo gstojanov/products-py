@@ -32,9 +32,11 @@ environ.Env.read_env(BASE_DIR / '.env')
 SECRET_KEY = env('SECRET_KEY', default='django-insecure-m6oamz_uqhg1t0dqu$p60wt=6tycw&@!-1ed1*5vr#*f_2mat=')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Off unless set: shows detailed error pages (code, settings) to clients. DEBUG=true in local .env only.
+DEBUG = env.bool('DEBUG', default=False)
 
-ALLOWED_HOSTS = []
+# Host names this service answers to, comma-separated. With DEBUG on, localhost is always allowed.
+ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=[])
 
 
 # Application definition
@@ -256,8 +258,8 @@ LOGGING = {
     },
     'root': {'handlers': ['console'], 'level': 'WARNING'},
     'loggers': {
-        # DEBUG until the level is read from the database
-        'apps': {'level': 'DEBUG' if LOG_LEVEL_FROM_DB else 'WARNING'},
+        # INFO until the level is read from the database (same as when it cannot be read)
+        'apps': {'level': 'INFO' if LOG_LEVEL_FROM_DB else 'WARNING'},
         # Replace Django's own handlers
         'django': {'handlers': [], 'level': 'WARNING', 'propagate': True},
         'django.server': {'handlers': [], 'level': 'WARNING', 'propagate': True},

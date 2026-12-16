@@ -14,7 +14,8 @@ from apps.catalog.api.product_serializers import (
     ProductAdminResponse, ProductAttachmentAddRequest, ProductAttachmentResponse,
     ProductCreateRequest, ProductUpdateRequest,
 )
-from apps.catalog.models import Category, Product, ProductAttachment
+from apps.catalog.cache import category_cache
+from apps.catalog.models import Product, ProductAttachment
 from apps.core.pagination import StandardPagination
 
 NOT_FOUND = OpenApiResponse(description='Product not found.')
@@ -30,7 +31,7 @@ def error(detail, status_code):
 
 def reference_error(data, product_id=None):
     """400 for an unknown category / logo or a logo that is not an image, 409 for a taken SKU; else None."""
-    if 'category_id' in data and not Category.objects.filter(pk=data['category_id']).exists():
+    if 'category_id' in data and category_cache.get(data['category_id'], fresh=True) is None:
         return error("Category does not exist.", status.HTTP_400_BAD_REQUEST)
     if data.get('logo_id') is not None:
         content_type = Attachment.objects.filter(pk=data['logo_id']).values_list('content_type', flat=True).first()

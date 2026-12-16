@@ -76,6 +76,24 @@ class StaleCacheTests(ThreeLevelTestCase):
 
         self.assertEqual(response.status_code, 400, response.data)
 
+    def test_parent_check_reads_the_database(self):
+        category_cache.get_tree()
+        with mock.patch.object(category_cache, 'invalidate'):    # a lost invalidation
+            Category.objects.filter(pk=self.drinks.id).delete()
+
+        response = call('post', 'create', data={'name': 'Tea', 'parent_id': self.drinks.id})
+
+        self.assertEqual((response.status_code, response.data['detail']), (400, 'Parent category does not exist.'))
+
+    def test_fresh_read_updates_the_cache(self):
+        category_cache.get_tree()
+        Category.objects.filter(pk=self.drinks.id).update(name='Beverages')
+        self.assertEqual(category_cache.get(self.drinks.id)['name'], 'Drinks')          # stale
+
+        self.assertEqual(category_cache.get(self.drinks.id, fresh=True)['name'], 'Beverages')
+        with self.assertNumQueries(0):
+            self.assertEqual(category_cache.get(self.drinks.id)['name'], 'Beverages')   # re-cached
+
     def test_write_response_is_not_stale(self):
         category_cache.get_tree()
         with mock.patch.object(category_cache, 'invalidate'):    # a lost invalidation

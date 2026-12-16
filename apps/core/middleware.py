@@ -1,4 +1,10 @@
-"""Logs every REST call: request and response at DEBUG, with bodies."""
+"""Logs every request (except health probes).
+
+- One summary line per request: method, path, status, duration, user. INFO on success;
+  ERROR for 4xx on the API and for 5xx; WARNING for 4xx elsewhere (e.g. scanners hitting
+  unknown URLs).
+- At DEBUG, also the API request and response with their bodies.
+"""
 import logging
 import time
 
@@ -37,22 +43,32 @@ class RequestLogMiddleware:
         if context.is_valid:
             response['X-Trace-Id'] = trace.format_trace_id(context.trace_id)
         if is_api and logger.isEnabledFor(logging.DEBUG):
-            user = getattr(request, 'user', None)
+            # status, duration and user are in the summary line
             logger.debug('Response: %s %s -> %s', request.method, request.path, response.status_code, extra={
-                'status': response.status_code,
-                'duration_ms': round((time.monotonic() - started) * 1000),
-                'user_id': user.pk if user else None,
                 'files': _uploaded_files(request),
                 'body': _response_body(response) if log_bodies else None,
             })
-        if request.path == f'{AUTH_PREFIX}token/' and response.status_code == 401:
-            logger.warning('Failed login')
-        # Django logs 4xx / 5xx after the trace has ended. Unhandled exceptions are already
-        # logged by then; other 5xx are logged here, while the trace id is available.
-        if response.status_code >= 500 and not getattr(response, '_has_been_logged', False):
-            logger.error('%s %s failed with status %s', request.method, request.path, response.status_code)
-            response._has_been_logged = True
+        _log_summary(request, response, is_api, started)
         return response
+
+
+def _log_summary(request, response, is_api, started):
+    status = response.status_code
+    if status >= 500 or (status >= 400 and is_api):
+        level = logging.ERROR
+    elif status >= 400:
+        level = logging.WARNING
+    else:
+        level = logging.INFO
+    user = getattr(request, 'user', None)
+    logger.log(level, '%s %s -> %s', request.method, request.path, status, extra={
+        'status': status,
+        'duration_ms': round((time.monotonic() - started) * 1000),
+        'user_id': user.pk if user else None,
+    })
+    # Django would log some of these again later, after the trace has ended (without the trace id).
+    # Unhandled exceptions are already logged by then, with the stack trace.
+    response._has_been_logged = True
 
 
 def _cut(data):

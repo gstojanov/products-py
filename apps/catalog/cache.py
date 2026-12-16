@@ -13,7 +13,12 @@ How it works:
   category table is loaded in one query, the object is built, cached if possible and used.
 - Any change to a category deletes the key; the next read rebuilds it.
 - Accepted limits: a rebuild that overlaps a change, or a failed deletion, can leave old
-  data in the cache until the TTL expires. Admin writes therefore check the database.
+  data in the cache until the TTL expires.
+- `fresh=True` (every read method): read from the database and re-cache, for decisions
+  that must see the committed data (admin checks inside the category lock, write responses).
+
+Callers never deal with Redis or the database directly: Redis failures and the fallback to
+the database are handled here.
 """
 
 import json
@@ -49,34 +54,27 @@ class CategoryCache:
 
     # --- Reading -----------------------------------------------------------------------
 
-    def get(self, category_id):
+    def get(self, category_id, fresh=False):
         """Category with its whole parent chain, or None if it does not exist."""
-        return self.get_many([category_id]).get(int(category_id))
+        return self.get_many([category_id], fresh).get(int(category_id))
 
-    def get_many(self, category_ids):
+    def get_many(self, category_ids, fresh=False):
         """{id: category with parent chain} for the given ids; unknown ids are left out.
 
-        One Redis round trip for any number of ids, e.g. for the categories of a product list.
+        One cache read for any number of ids, e.g. for the categories of a product list.
         """
         ids = list(dict.fromkeys(int(i) for i in category_ids))
         if not ids:
             return {}
 
-        items = self._load()['items']
+        items = self._load(fresh)['items']
         return {i: items[str(i)] for i in ids if str(i) in items}
 
-    def get_tree(self):
+    def get_tree(self, fresh=False):
         """All categories as a list of root categories with nested `children`."""
-        return self._load()['tree']
+        return self._load(fresh)['tree']
 
-    def refresh(self, category_id):
-        """Rebuild the cache from the database and return the category (or None).
-
-        For responses to writes: they must show the new data even if the invalidation failed.
-        """
-        return self._build()['items'].get(str(category_id))
-
-    def with_descendants(self, category_ids):
+    def with_descendants(self, category_ids, fresh=False):
         """The given category ids plus the ids of all their subcategories, at any depth.
         Unknown ids are kept as they are: they match nothing when used in a filter."""
         result = set()
@@ -90,8 +88,19 @@ class CategoryCache:
                         result.add(child['id'])
                 walk(node['children'])
 
-        walk(self.get_tree())
+        walk(self.get_tree(fresh))
         return result
+
+    def is_same_or_descendant(self, category_id, other_id, fresh=False):
+        """True if `other_id` is the category itself or any of its descendants (children,
+        grandchildren, ...), i.e. making `other_id` the parent would create a loop.
+        Walks up the parent chain of `other_id` (loops in bad data are already cut there)."""
+        node = self.get(other_id, fresh)
+        while node is not None:
+            if node['id'] == category_id:
+                return True
+            node = node['parent']
+        return False
 
     # --- Invalidation ------------------------------------------------------------------
 
@@ -109,8 +118,10 @@ class CategoryCache:
 
     # --- Loading -----------------------------------------------------------------------
 
-    def _load(self):
-        """The cached object; built from the database if it is missing or Redis fails."""
+    def _load(self, fresh=False):
+        """The cached object; built from the database if `fresh`, if it is missing or if Redis fails."""
+        if fresh:
+            return self._build()
         try:
             raw = self.client.get(self.KEY)
             if raw is not None:

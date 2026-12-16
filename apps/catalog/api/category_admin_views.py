@@ -45,14 +45,14 @@ class CategoryAdminViewSet(CategoryAdminMixin, viewsets.ViewSet):
         with named_lock(self.CATEGORY_LOCK_NAME):
             with transaction.atomic():
                 # validate the parent category if provided
+                # fresh=True: inside the lock, the checks must see the committed data
                 if validated_data.get('parent_id') is not None:
-                    # checked in the database: the cache may be stale
-                    if not Category.objects.filter(pk=validated_data['parent_id']).exists():
+                    if category_cache.get(validated_data['parent_id'], fresh=True) is None:
                         return Response({"detail": "Parent category does not exist."}, status=status.HTTP_400_BAD_REQUEST)
                 category = Category.objects.create(**validated_data)
         # The cache is invalidated by the post_save signal after the commit (check signals.py).
         logger.info('Category %s created', category.id)
-        return Response(category_cache.refresh(category.id), status=status.HTTP_201_CREATED)
+        return Response(category_cache.get(category.id, fresh=True), status=status.HTTP_201_CREATED)
 
     @extend_schema(
         responses={
@@ -63,7 +63,7 @@ class CategoryAdminViewSet(CategoryAdminMixin, viewsets.ViewSet):
         description="Returns a category with its whole parent chain up to the root.",
     )
     def retrieve(self, request, pk=None):
-        # No lock; the database is queried only if the category cache is missing.
+        # No lock; may be served from the cache.
         category = category_cache.get(pk)
         if category is None:
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
@@ -102,12 +102,12 @@ class CategoryAdminViewSet(CategoryAdminMixin, viewsets.ViewSet):
                         status=status.HTTP_409_CONFLICT,
                     )
                 # validate the parent category if provided
+                # fresh=True: inside the lock, the checks must see the committed data
                 if 'parent_id' in validated_data and validated_data['parent_id'] is not None:
-                    # checked in the database: the cache may be stale
-                    if not Category.objects.filter(pk=validated_data['parent_id']).exists():
-                        return Response({"detail": "Parent category not exist."}, status=status.HTTP_400_BAD_REQUEST)
+                    if category_cache.get(validated_data['parent_id'], fresh=True) is None:
+                        return Response({"detail": "Parent category does not exist."}, status=status.HTTP_400_BAD_REQUEST)
                     # the parent cannot be the category itself or one of its descendants (loop)
-                    if self.is_same_or_descendant(category.id, validated_data['parent_id']):
+                    if category_cache.is_same_or_descendant(category.id, validated_data['parent_id'], fresh=True):
                         return Response(
                             {"detail": "The parent cannot be the category itself or one of its subcategories."},
                             status=status.HTTP_400_BAD_REQUEST,
@@ -118,7 +118,7 @@ class CategoryAdminViewSet(CategoryAdminMixin, viewsets.ViewSet):
                 category.save()
         # The cache is invalidated by the post_save signal after the commit (check signals.py).
         logger.info('Category %s updated', category.id)
-        return Response(category_cache.refresh(category.id), status=status.HTTP_200_OK)
+        return Response(category_cache.get(category.id, fresh=True), status=status.HTTP_200_OK)
 
     @extend_schema(
         request=None,
@@ -145,17 +145,3 @@ class CategoryAdminViewSet(CategoryAdminMixin, viewsets.ViewSet):
         # The cache is invalidated by the post_delete signal after the commit (check signals.py).
         logger.info('Category %s deleted', pk)
         return Response(status=status.HTTP_204_NO_CONTENT)
-
-    def is_same_or_descendant(self, category_id, parent_id):
-        """True if `parent_id` is the category itself or any of its descendants
-        (children, grandchildren, ...), i.e. using it as the parent would create a loop."""
-        # Read from the database (one query), not from the cache: a stale tree could let a loop in
-        parents = dict(Category.objects.values_list('id', 'parent_id'))
-        visited = set()     # guards against a loop already present in the data
-        node_id = parent_id
-        while node_id is not None and node_id not in visited:
-            if node_id == category_id:
-                return True
-            visited.add(node_id)
-            node_id = parents.get(node_id)
-        return False

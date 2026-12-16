@@ -2,7 +2,8 @@
 
 The level of the `apps.*` loggers is the value of the `core_loglevel` row, changed manually
 (SQL or shell). Each process re-reads it every LOG_LEVEL_REFRESH_SECONDS, at the start of a
-request or task. If it cannot be read (database failure, no row, unknown value) it is DEBUG.
+request or task. If it cannot be read (database failure, no row, unknown value) it is INFO:
+every request is still logged (one line), so it is known what happened in the meantime.
 
 This module is imported while logging is configured: no model imports at module level.
 """
@@ -18,7 +19,7 @@ from opentelemetry import trace
 from pythonjsonlogger.json import JsonFormatter
 
 LEVELS = ('DEBUG', 'INFO', 'WARNING', 'ERROR')
-FALLBACK_LEVEL = 'DEBUG'
+FALLBACK_LEVEL = 'INFO'
 
 logger = logging.getLogger(__name__)
 
