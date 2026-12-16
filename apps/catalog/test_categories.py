@@ -16,21 +16,15 @@ from apps.catalog.models import Category
 
 
 class IsolatedCategoryCacheMixin:
-    """Gives each test a Redis key prefix of its own on the real Redis (REDIS_URL),
+    """Gives each test a Redis key of its own on the real Redis (REDIS_URL),
     deleted afterwards, so tests never touch the real category cache."""
 
     def isolate_category_cache(self):
-        prefix = f'test:{uuid.uuid4().hex}:catalog:categories'
-        patcher = mock.patch.object(category_cache, 'KEY_PREFIX', prefix)
+        key = f'test:{uuid.uuid4().hex}:catalog:categories'
+        patcher = mock.patch.object(category_cache, 'KEY', key)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.addCleanup(self._delete_keys, prefix)
-
-    @staticmethod
-    def _delete_keys(prefix):
-        keys = list(category_cache.client.scan_iter(match=f'{prefix}:*'))
-        if keys:
-            category_cache.client.delete(*keys)
+        self.addCleanup(category_cache.client.delete, key)
 
 
 def put_category(pk, data):
@@ -159,7 +153,6 @@ def post_category(data):
 
 class CategoryCommittedTestCase(IsolatedCategoryCacheMixin, TransactionTestCase):
     """Real commits, so the on_commit cache invalidation runs inside the request, as in production.
-    Needed to check the response of a write: it is read from the cache after the commit.
     (In TestCase nothing is committed, so the cache would still hold the old data.)"""
 
     def setUp(self):
