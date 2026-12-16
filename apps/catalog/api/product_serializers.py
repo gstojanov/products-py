@@ -34,6 +34,22 @@ class ProductAttachmentAddRequest(serializers.Serializer):
     position = serializers.IntegerField(required=False, default=0)
 
 
+SORT_FIELDS = ('title', 'price')
+
+
+def sort_choices(fields):
+    """Allowed `sort` values: for each field `field` (ascending), `field|asc` and `field|desc`."""
+    choices = []
+    for name in fields:
+        choices.append(name)
+        choices.append(f'{name}|asc')
+        choices.append(f'{name}|desc')
+    return choices
+
+
+SORT_CHOICES = sort_choices(SORT_FIELDS)
+
+
 class ProductSearchParams(serializers.Serializer):
     """Query parameters of the public search. `category` can be repeated: ?category=1&category=5"""
     sku = serializers.CharField(required=False, help_text='Exact SKU.')
@@ -43,6 +59,19 @@ class ProductSearchParams(serializers.Serializer):
         help_text='Category ids; products of their subcategories are included.')
     from_price = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, min_value=0)
     to_price = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, min_value=0)
+    sort = serializers.ListField(
+        child=serializers.ChoiceField(choices=SORT_CHOICES), required=False,
+        help_text='Sort order, repeatable: ?sort=price|desc&sort=title. The first value is the main order. '
+                  '`field` or `field|asc` ascending, `field|desc` descending. Products in the same '
+                  'position are ordered by id. Default: title.')
+
+    def validate_sort(self, values):
+        """Returns the values as `order_by` arguments: 'price|desc' -> '-price'."""
+        names = [value.partition('|')[0] for value in values]
+        repeated = sorted({name for name in names if names.count(name) > 1})
+        if repeated:
+            raise serializers.ValidationError(f'Field sorted more than once: {", ".join(repeated)}.')
+        return [f'-{name}' if value.endswith('|desc') else name for name, value in zip(names, values)]
 
 
 # --- Responses ---------------------------------------------------------------------------

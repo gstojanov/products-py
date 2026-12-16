@@ -300,6 +300,25 @@ class ProductSearchTests(ProductTestCase):
         data = self.api.get(f'{PUBLIC}?page_size=2&page=2').data
         self.assertEqual((data['count'], [p['sku'] for p in data['results']]), (3, ['CH-1']))
 
+    def test_sort_ascending_by_default(self):
+        self.assertEqual(self.search('sort=price'), ['SW-1', 'CH-1', 'DR-1'])
+        self.assertEqual(self.search('sort=price|asc'), ['SW-1', 'CH-1', 'DR-1'])
+
+    def test_sort_descending(self):
+        self.assertEqual(self.search('sort=price|desc'), ['DR-1', 'CH-1', 'SW-1'])
+        self.assertEqual(self.search('sort=title|desc'), ['CH-1', 'DR-1', 'SW-1'])
+
+    def test_sort_by_several_fields_in_order(self):
+        self.product(sku='CH-3', title='Almond chocolate', price='2.50', category=self.choco)
+        self.assertEqual(self.search('sort=price|desc&sort=title'), ['DR-1', 'CH-3', 'CH-1', 'SW-1'])
+        self.assertEqual(self.search('sort=price&sort=title|desc'), ['SW-1', 'CH-1', 'CH-3', 'DR-1'])
+
+    def test_sort_same_values_by_id_ascending(self):
+        self.product(sku='SW-2', title='Another candy', price='1.00', category=self.sweets)
+        self.assertEqual(self.search('sort=price'), ['SW-1', 'SW-2', 'CH-1', 'DR-1'])
+        self.assertEqual(self.search('sort=price|desc'), ['DR-1', 'CH-1', 'SW-1', 'SW-2'])
+
     def test_invalid_parameters_are_400(self):
-        for query in ('category=abc', 'from_price=cheap', 'to_price=-1'):
+        for query in ('category=abc', 'from_price=cheap', 'to_price=-1', 'sort=color', 'sort=sku', 'sort=id', 'sort=price|up',
+                      'sort=price|', 'sort=price&sort=price|desc'):
             self.assertEqual(self.api.get(f'{PUBLIC}?{query}').status_code, 400, query)

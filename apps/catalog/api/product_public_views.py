@@ -35,7 +35,7 @@ class ProductPublicViewSet(viewsets.ViewSet):
         summary="Search products",
         description="All parameters are optional and combined with AND. `category` can be repeated "
                     "(`?category=1&category=5`) and includes the subcategories. Prices are inclusive. "
-                    "Sorted by title; paginated (10 per page by default).",
+                    "Sorted by `sort` (default title), then by id; paginated (10 per page by default).",
     )
     def list(self, request):
         params = ProductSearchParams(data=request.query_params)
@@ -61,4 +61,5 @@ def search(params):
         products = products.filter(price__gte=params['from_price'])
     if 'to_price' in params:
         products = products.filter(price__lte=params['to_price'])
-    return products.order_by('title', 'id')
+    order = params.get('sort') or ['title']
+    return products.order_by(*order, 'id')     # same values: by id, so the order (and the pages) never change
