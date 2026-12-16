@@ -1,9 +1,11 @@
 import threading
 import uuid
+from unittest import mock
 
-from django.db import connection
-from django.test import TransactionTestCase
+from django.db import connection, connections
+from django.test import Client, TestCase, TransactionTestCase
 
+from apps.core import health
 from apps.core.locks import LockTimeout, named_lock
 
 
@@ -97,3 +99,42 @@ class NamedLockTests(TransactionTestCase):
             with self.assertRaises(ValueError):
                 with named_lock(name):
                     pass
+
+
+class HealthTests(TestCase):
+
+    def test_live_does_not_use_the_database(self):
+        with self.assertNumQueries(0):
+            response = self.client.get('/health/live/')
+
+        self.assertEqual((response.status_code, response.json()), (200, {'status': 'ok'}))
+        self.assertIn('no-cache', response['Cache-Control'])
+
+    def test_ready_when_the_database_answers(self):
+        response = self.client.get('/health/ready/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'status': 'ok', 'checks': {'database': 'ok'}})
+
+    def test_ready_is_503_when_the_database_is_unreachable(self):
+        # A real connection to a closed port; the server itself is not touched
+        database = connections['default']
+        unreachable = type(database)({**database.settings_dict, 'PORT': '1'}, 'default')
+
+        with mock.patch.object(health, 'connections', {'default': unreachable}), \
+                self.assertLogs('apps.core.health', 'ERROR'):
+            response = self.client.get('/health/ready/')
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json(), {'status': 'error', 'checks': {'database': 'error'}})
+
+    def test_a_bad_token_is_ignored(self):
+        response = self.client.get('/health/ready/', HTTP_AUTHORIZATION='Bearer nonsense')
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_only_get_and_head(self):
+        client = Client(enforce_csrf_checks=True)
+        for url in ('/health/live/', '/health/ready/'):
+            self.assertEqual(client.head(url).status_code, 200)
+            self.assertEqual(client.post(url).status_code, 405)

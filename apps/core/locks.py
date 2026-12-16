@@ -20,10 +20,12 @@ import logging
 from contextlib import contextmanager
 
 from django.db import DatabaseError, connection
+from opentelemetry import trace
 from rest_framework import status
 from rest_framework.exceptions import APIException
 
 logger = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
 
 MAX_LOCK_NAME_LENGTH = 64   # MariaDB limit for GET_LOCK names
 
@@ -45,17 +47,22 @@ def named_lock(name, timeout=10):
     if not name or len(name) > MAX_LOCK_NAME_LENGTH:
         raise ValueError(f'Lock name must be 1-{MAX_LOCK_NAME_LENGTH} characters: {name!r}')
 
-    with connection.cursor() as cursor:
-        cursor.execute('SELECT GET_LOCK(%s, %s)', [name, timeout])
-        acquired = cursor.fetchone()[0]
+    # The span's duration is the time spent waiting for the lock
+    with tracer.start_as_current_span('named_lock.acquire', attributes={'lock.name': name}):
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT GET_LOCK(%s, %s)', [name, timeout])
+            acquired = cursor.fetchone()[0]
     # 1 = acquired, 0 = timeout, NULL = error (e.g. the waiting query was killed)
     if acquired != 1:
+        logger.warning('Named lock %r not acquired within %s s', name, timeout)
         raise LockTimeout(f'Could not acquire lock {name!r} within {timeout} s.')
 
+    logger.info('Named lock %r acquired', name)
     try:
         yield
     finally:
         _release(name)
+        logger.info('Named lock %r released', name)
 
 
 def _release(name):

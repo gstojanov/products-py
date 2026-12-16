@@ -9,8 +9,14 @@ from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
+from apps.core import health
+
 urlpatterns = [
     path('admin/', admin.site.urls),
+
+    # Probes (see apps/core/health.py)
+    path('health/live/', health.live, name='health-live'),
+    path('health/ready/', health.ready, name='health-ready'),
 
     # Authentication (JWT)
     path('api/v1/auth/', include('apps.accounts.api.urls')),

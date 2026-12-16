@@ -40,7 +40,7 @@ def delete_orphan_attachments():
         except Exception as exc:
             failed += 1
             logger.warning('Orphan attachment id=%s name=%r file=%s was not deleted: %s: %s',
-                           attachment_id, name, path, type(exc).__name__, exc)
+                           attachment_id, name, path, type(exc).__name__, exc, exc_info=True)
             continue
         if not count:
             logger.info('Orphan attachment id=%s name=%r skipped: it is in use now or already deleted',
@@ -53,7 +53,7 @@ def delete_orphan_attachments():
         except Exception as exc:
             failed += 1
             logger.error('Orphan attachment id=%s name=%r: row deleted, but file %s was not deleted: %s: %s',
-                         attachment_id, name, path, type(exc).__name__, exc)
+                         attachment_id, name, path, type(exc).__name__, exc, exc_info=True)
             continue
 
         deleted += 1

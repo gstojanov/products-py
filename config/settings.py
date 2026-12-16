@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -31,9 +32,11 @@ environ.Env.read_env(BASE_DIR / '.env')
 SECRET_KEY = env('SECRET_KEY', default='django-insecure-m6oamz_uqhg1t0dqu$p60wt=6tycw&@!-1ed1*5vr#*f_2mat=')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Off unless set: shows detailed error pages (code, settings) to clients. DEBUG=true in local .env only.
+DEBUG = env.bool('DEBUG', default=False)
 
-ALLOWED_HOSTS = []
+# Host names this service answers to, comma-separated. With DEBUG on, localhost is always allowed.
+ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=[])
 
 
 # Application definition
@@ -89,6 +92,7 @@ SPECTACULAR_SETTINGS = {
 }
 
 MIDDLEWARE = [
+    'apps.core.middleware.RequestLogMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -137,6 +141,7 @@ DATABASES = {
         'PORT': env('DB_PORT', default='3306'),
         'OPTIONS': {
             'charset': DB_CHARSET,
+            'connect_timeout': 3,       # seconds; fail instead of hanging if the server is unreachable
             'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
         },
         'TEST': {
@@ -154,12 +159,18 @@ CACHES = {
         'LOCATION': env('REDIS_URL', default='redis://127.0.0.1:6379/0'),
         'OPTIONS': {
             'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+            # Redis is optional: fail fast, and the cache API treats errors as a miss
+            'SOCKET_CONNECT_TIMEOUT': 0.3,      # seconds
+            'SOCKET_TIMEOUT': 0.3,
+            'IGNORE_EXCEPTIONS': True,
         },
     }
 }
 
-# Sessions (used by the Django admin; the API uses JWT) are stored in Redis through the cache above
-SESSION_ENGINE = 'django.contrib.sessions.backends.cache'
+DJANGO_REDIS_LOG_IGNORED_EXCEPTIONS = True
+
+# Sessions (used by the Django admin; the API uses JWT) are stored in the database and cached in Redis
+SESSION_ENGINE = 'django.contrib.sessions.backends.cached_db'
 
 
 # Password validation
@@ -220,3 +231,39 @@ CELERY_BEAT_SCHEDULE = {
         'schedule': crontab(hour=3, minute=0),  # every day at 03:00 (CELERY_TIMEZONE)
     },
 }
+
+# Tracing (see apps/core/tracing.py). Spans are exported only if an OTLP endpoint is configured.
+TRACE_EXPORT = bool(env('OTEL_EXPORTER_OTLP_ENDPOINT', default='')) and sys.argv[1:2] != ['test']
+TRACE_SAMPLE_RATIO = env.float('TRACE_SAMPLE_RATIO', default=1.0)   # 0..1: share of new traces recorded
+
+# Logging: JSON to STDOUT. The level of `apps.*` comes from the database (see apps/core/logs.py).
+SERVICE_NAME = env('SERVICE_NAME', default='products')
+SERVICE_INSTANCE_ID = env('SERVICE_INSTANCE_ID', default='')      # default: the host name
+# Off while testing: no extra queries, and the level stays WARNING
+LOG_LEVEL_FROM_DB = sys.argv[1:2] != ['test']
+LOG_LEVEL_REFRESH_SECONDS = 30
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'filters': {'context': {'()': 'apps.core.logs.ContextFilter'}},
+    'formatters': {'json': {'()': 'apps.core.logs.JsonLogFormatter'}},
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+            'stream': 'ext://sys.stdout',
+            'filters': ['context'],
+            'formatter': 'json',
+        },
+    },
+    'root': {'handlers': ['console'], 'level': 'WARNING'},
+    'loggers': {
+        # INFO until the level is read from the database (same as when it cannot be read)
+        'apps': {'level': 'INFO' if LOG_LEVEL_FROM_DB else 'WARNING'},
+        # Replace Django's own handlers
+        'django': {'handlers': [], 'level': 'WARNING', 'propagate': True},
+        'django.server': {'handlers': [], 'level': 'WARNING', 'propagate': True},
+        'django.request': {'level': 'ERROR'},       # 4xx are not logged
+    },
+}
+CELERY_WORKER_REDIRECT_STDOUTS = False

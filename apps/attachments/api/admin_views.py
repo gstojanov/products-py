@@ -3,6 +3,7 @@ import logging
 from django.db import transaction
 from django.db.models import ProtectedError
 from drf_spectacular.utils import OpenApiResponse, extend_schema
+from opentelemetry import trace
 from rest_framework import status, viewsets
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
@@ -15,6 +16,7 @@ from apps.attachments.models import Attachment
 from apps.attachments.storage import delete_stored_file
 
 logger = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
 
 NOT_FOUND = OpenApiResponse(description='Attachment not found.')
 
@@ -55,13 +57,15 @@ class AttachmentAdminViewSet(viewsets.ViewSet):
             location=file,
         )
         try:
-            with transaction.atomic():
-                attachment.save()          # writes the file to the storage, then INSERTs the row
+            with tracer.start_as_current_span('attachment.store', attributes={'file.size': file.size}):
+                with transaction.atomic():
+                    attachment.save()          # writes the file to the storage, then INSERTs the row
         except Exception:
             # The row was not saved: don't leave the file behind in the storage
             if attachment.location.name:
                 delete_stored_file(attachment.location.name)
             raise
+        logger.info('Attachment %s uploaded', attachment.pk)
         return Response(AttachmentResponse(attachment).data, status=status.HTTP_201_CREATED)
 
     @extend_schema(
@@ -106,6 +110,7 @@ class AttachmentAdminViewSet(viewsets.ViewSet):
                 setattr(attachment, field, data[field])
             attachment.version += 1
             attachment.save(update_fields=[*changed, 'version'])
+        logger.info('Attachment %s updated', attachment.pk)
         return Response(AttachmentResponse(attachment).data)
 
     @extend_schema(
@@ -131,6 +136,7 @@ class AttachmentAdminViewSet(viewsets.ViewSet):
         except ProtectedError:
             return Response({"detail": "Attachment is in use and cannot be deleted."},
                             status=status.HTTP_409_CONFLICT)
+        logger.info('Attachment %s deleted', pk)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -139,4 +145,4 @@ def _delete_file_after_commit(path):
     try:
         delete_stored_file(path)
     except Exception as exc:
-        logger.error('Attachment file %s could not be deleted from the storage: %s', path, exc)
+        logger.error('Attachment file %s could not be deleted from the storage: %s', path, exc, exc_info=True)

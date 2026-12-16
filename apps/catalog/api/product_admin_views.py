@@ -1,3 +1,5 @@
+import logging
+
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from drf_spectacular.utils import OpenApiResponse, extend_schema
@@ -12,7 +14,8 @@ from apps.catalog.api.product_serializers import (
     ProductAdminResponse, ProductAttachmentAddRequest, ProductAttachmentResponse,
     ProductCreateRequest, ProductUpdateRequest,
 )
-from apps.catalog.models import Category, Product, ProductAttachment
+from apps.catalog.cache import category_cache
+from apps.catalog.models import Product, ProductAttachment
 from apps.core.pagination import StandardPagination
 
 NOT_FOUND = OpenApiResponse(description='Product not found.')
@@ -28,7 +31,7 @@ def error(detail, status_code):
 
 def reference_error(data, product_id=None):
     """400 for an unknown category / logo or a logo that is not an image, 409 for a taken SKU; else None."""
-    if 'category_id' in data and not Category.objects.filter(pk=data['category_id']).exists():
+    if 'category_id' in data and category_cache.get(data['category_id'], fresh=True) is None:
         return error("Category does not exist.", status.HTTP_400_BAD_REQUEST)
     if data.get('logo_id') is not None:
         content_type = Attachment.objects.filter(pk=data['logo_id']).values_list('content_type', flat=True).first()
@@ -39,6 +42,9 @@ def reference_error(data, product_id=None):
     if 'sku' in data and Product.objects.filter(sku=data['sku']).exclude(pk=product_id).exists():
         return error("A product with this SKU already exists.", status.HTTP_409_CONFLICT)
     return None
+
+
+logger = logging.getLogger(__name__)
 
 
 @extend_schema(tags=['Admin - Products'])
@@ -90,6 +96,7 @@ class ProductAdminViewSet(viewsets.ViewSet):
             if failure:
                 return failure
             raise
+        logger.info('Product %s created', product.id)
         return self.product_response(product.id, status.HTTP_201_CREATED)
 
     @extend_schema(
@@ -130,6 +137,7 @@ class ProductAdminViewSet(viewsets.ViewSet):
             if failure:
                 return failure
             raise
+        logger.info('Product %s updated', product.id)
         return self.product_response(product.id)
 
     @extend_schema(
@@ -147,6 +155,7 @@ class ProductAdminViewSet(viewsets.ViewSet):
             return error("Product is in use and cannot be deleted.", status.HTTP_409_CONFLICT)
         if not deleted:
             return error("Not found.", status.HTTP_404_NOT_FOUND)
+        logger.info('Product %s deleted', pk)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @extend_schema(
@@ -187,6 +196,7 @@ class ProductAdminViewSet(viewsets.ViewSet):
             if failure:
                 return failure
             raise
+        logger.info('Attachment %s added to product %s', data['attachment_id'], pk)
         link = ProductAttachment.objects.select_related('attachment').get(pk=link.pk)
         return Response(ProductAttachmentResponse(link).data, status=status.HTTP_201_CREATED)
 
@@ -201,4 +211,5 @@ class ProductAdminViewSet(viewsets.ViewSet):
         deleted, _ = ProductAttachment.objects.filter(product_id=pk, attachment_id=attachment_id).delete()
         if not deleted:
             return error("Not found.", status.HTTP_404_NOT_FOUND)
+        logger.info('Attachment %s removed from product %s', attachment_id, pk)
         return Response(status=status.HTTP_204_NO_CONTENT)

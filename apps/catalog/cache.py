@@ -1,35 +1,47 @@
 """Redis cache for categories.
 
 Categories change rarely and are read very often (every product needs its category and
-all of that category's parents), so every category read is served from Redis.
+all of that category's parents), so category reads are served from Redis. The cache only
+makes reads faster: if Redis fails, the data is read from the database.
 
 How it works:
-- The whole category table is loaded from the database in one query and stored in Redis:
-  - `items`: a hash with one field per category id. Each value is the category with its
-    whole parent chain up to the root (same shape as `CategoryResponse`), so one lookup
-    returns everything and no tree walking is needed at read time.
-  - `tree`: all categories as a tree of root categories with nested `children`.
-- Any change to a category (create / update / delete) invalidates the cache. Nothing is
-  rebuilt at that moment; the next read rebuilds it from the database.
-- Invalidation increments a generation number that is part of every key. Readers use the
-  current generation, so a rebuild that was running while a change happened writes to the
-  old generation, which nobody reads any more. Old generations expire through their TTL.
+- One key holds one JSON object with everything:
+  - `items`: {id: category with its whole parent chain up to the root} (same shape as
+    `CategoryResponse`)
+  - `tree`: all categories as a tree of root categories with nested `children`
+- A read takes the object from Redis. If it is not there, or Redis raises, the whole
+  category table is loaded in one query, the object is built, cached if possible and used.
+- Any change to a category deletes the key; the next read rebuilds it.
+- Accepted limits: a rebuild that overlaps a change, or a failed deletion, can leave old
+  data in the cache until the TTL expires.
+- `fresh=True` (every read method): read from the database and re-cache, for decisions
+  that must see the committed data (admin checks inside the category lock, write responses).
+
+Callers never deal with Redis or the database directly: Redis failures and the fallback to
+the database are handled here.
 """
 
 import json
+import logging
+import time
 from collections import defaultdict
 
 from django_redis import get_redis_connection
+from opentelemetry import trace
+from redis.exceptions import RedisError
 
 from apps.catalog.models import Category
 
 CATEGORY_FIELDS = ('id', 'name', 'description', 'version', 'position')
 
+logger = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
+
 
 class CategoryCache:
-    KEY_PREFIX = 'catalog:categories'
-    # Safety net and cleanup of old generations; data is replaced on every change anyway.
-    TTL_SECONDS = 24 * 60 * 60
+    KEY = 'catalog:categories'
+    # Limits how long old data can stay if an invalidation was lost.
+    TTL_SECONDS = 5 * 60
 
     def __init__(self, client=None):
         self._client = client
@@ -42,37 +54,27 @@ class CategoryCache:
 
     # --- Reading -----------------------------------------------------------------------
 
-    def get(self, category_id):
+    def get(self, category_id, fresh=False):
         """Category with its whole parent chain, or None if it does not exist."""
-        return self.get_many([category_id]).get(int(category_id))
+        return self.get_many([category_id], fresh).get(int(category_id))
 
-    def get_many(self, category_ids):
+    def get_many(self, category_ids, fresh=False):
         """{id: category with parent chain} for the given ids; unknown ids are left out.
 
-        One Redis round trip for any number of ids, e.g. for the categories of a product list.
+        One cache read for any number of ids, e.g. for the categories of a product list.
         """
         ids = list(dict.fromkeys(int(i) for i in category_ids))
         if not ids:
             return {}
 
-        generation = self._generation()
-        values = self.client.hmget(self._items_key(generation), ids)
+        items = self._load(fresh)['items']
+        return {i: items[str(i)] for i in ids if str(i) in items}
 
-        if any(value is None for value in values) and not self._is_built(generation):
-            items = self._build(generation)['items']
-            return {i: items[i] for i in ids if i in items}
-
-        return {i: json.loads(value) for i, value in zip(ids, values) if value is not None}
-
-    def get_tree(self):
+    def get_tree(self, fresh=False):
         """All categories as a list of root categories with nested `children`."""
-        generation = self._generation()
-        raw = self.client.get(self._tree_key(generation))
-        if raw is None:
-            return self._build(generation)['tree']
-        return json.loads(raw)
+        return self._load(fresh)['tree']
 
-    def with_descendants(self, category_ids):
+    def with_descendants(self, category_ids, fresh=False):
         """The given category ids plus the ids of all their subcategories, at any depth.
         Unknown ids are kept as they are: they match nothing when used in a filter."""
         result = set()
@@ -86,48 +88,64 @@ class CategoryCache:
                         result.add(child['id'])
                 walk(node['children'])
 
-        walk(self.get_tree())
+        walk(self.get_tree(fresh))
         return result
+
+    def is_same_or_descendant(self, category_id, other_id, fresh=False):
+        """True if `other_id` is the category itself or any of its descendants (children,
+        grandchildren, ...), i.e. making `other_id` the parent would create a loop.
+        Walks up the parent chain of `other_id` (loops in bad data are already cut there)."""
+        node = self.get(other_id, fresh)
+        while node is not None:
+            if node['id'] == category_id:
+                return True
+            node = node['parent']
+        return False
 
     # --- Invalidation ------------------------------------------------------------------
 
     def invalidate(self):
-        """Drop the cached categories; the next read rebuilds them from the database."""
-        self.client.incr(self._generation_key())
+        """Drop the cached categories; the next read rebuilds them from the database.
 
-    # --- Building ----------------------------------------------------------------------
+        Does not raise: it runs after the commit, so the change is already saved.
+        """
+        try:
+            self.client.delete(self.KEY)
+            logger.debug('Category cache invalidated')
+        except RedisError as exc:
+            logger.error('Category cache was not invalidated, it may be stale for up to %s s: %s: %s',
+                         self.TTL_SECONDS, type(exc).__name__, exc, exc_info=True)
 
-    def _build(self, generation):
+    # --- Loading -----------------------------------------------------------------------
+
+    def _load(self, fresh=False):
+        """The cached object; built from the database if `fresh`, if it is missing or if Redis fails."""
+        if fresh:
+            return self._build()
+        try:
+            raw = self.client.get(self.KEY)
+            if raw is not None:
+                logger.debug('Category cache hit')
+                return json.loads(raw)
+        except RedisError as exc:
+            logger.warning('Category cache read failed: %s: %s', type(exc).__name__, exc)
+        return self._build()
+
+    @tracer.start_as_current_span('category_cache.build')
+    def _build(self):
+        started = time.monotonic()
         rows = list(Category.objects.values(*CATEGORY_FIELDS, 'parent_id'))
         items, tree = build_categories(rows)
-
-        pipe = self.client.pipeline(transaction=True)
-        items_key = self._items_key(generation)
-        if items:
-            pipe.hset(items_key, mapping={cid: json.dumps(item) for cid, item in items.items()})
-            pipe.expire(items_key, self.TTL_SECONDS)
-        # Written last in the same transaction: its presence means the build is complete.
-        pipe.set(self._tree_key(generation), json.dumps(tree), ex=self.TTL_SECONDS)
-        pipe.execute()
-
-        return {'items': items, 'tree': tree}
-
-    # --- Keys --------------------------------------------------------------------------
-
-    def _generation(self):
-        return int(self.client.get(self._generation_key()) or 0)
-
-    def _is_built(self, generation):
-        return bool(self.client.exists(self._tree_key(generation)))
-
-    def _generation_key(self):
-        return f'{self.KEY_PREFIX}:generation'
-
-    def _items_key(self, generation):
-        return f'{self.KEY_PREFIX}:{generation}:items'
-
-    def _tree_key(self, generation):
-        return f'{self.KEY_PREFIX}:{generation}:tree'
+        # String keys, as in the object read back from JSON
+        data = {'items': {str(cid): item for cid, item in items.items()}, 'tree': tree}
+        try:
+            self.client.set(self.KEY, json.dumps(data), ex=self.TTL_SECONDS)
+            logger.info('Category cache rebuilt')
+        except RedisError as exc:
+            logger.warning('Category cache write failed: %s: %s', type(exc).__name__, exc)
+        logger.debug('Categories loaded from the database',
+                     extra={'categories': len(rows), 'duration_ms': round((time.monotonic() - started) * 1000)})
+        return data
 
 
 def sibling_order(row):
