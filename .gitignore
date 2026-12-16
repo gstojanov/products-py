@@ -228,3 +228,6 @@ CLAUDE.local.md
 
 # Uploaded files (local storage)
 media/
+
+# Collected static files (manage.py collectstatic)
+staticfiles/

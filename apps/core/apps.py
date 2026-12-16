@@ -6,5 +6,6 @@ class CoreConfig(AppConfig):
     name = 'apps.core'
 
     def ready(self):
-        from apps.core import tracing
+        from apps.core import logs, tracing
+        logs.log_uncaught_exceptions()
         tracing.setup()
