@@ -7,6 +7,7 @@ from rest_framework import status, viewsets
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
+from apps.accounts.permissions import IsProductAdmin
 from apps.attachments.api.serializers import (
     AttachmentCreateRequest, AttachmentResponse, AttachmentUpdateRequest,
 )
@@ -27,6 +28,7 @@ class AttachmentAdminViewSet(viewsets.ViewSet):
     """Admin: upload, read, change metadata and delete attachments."""
 
     lookup_value_converter = 'int'
+    permission_classes = [IsProductAdmin]
     parser_classes = [MultiPartParser, FormParser, JSONParser]    # upload: multipart; update: JSON
 
     @extend_schema(

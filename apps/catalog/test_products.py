@@ -10,6 +10,7 @@ from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
 
+from apps.accounts.testing import TEST_SUPERUSER
 from apps.attachments.models import Attachment
 from apps.attachments.tasks import delete_orphan_attachments
 from apps.catalog.models import Category, Product, ProductAttachment
@@ -43,6 +44,7 @@ class ProductTestCase(IsolatedCategoryCacheMixin, TestCase):
             self.choco = Category.objects.create(name='Chocolate', parent=self.sweets)
             self.drinks = Category.objects.create(name='Drinks')
         self.api = APIClient()
+        self.api.force_authenticate(user=TEST_SUPERUSER)
 
     def attachment(self, content_type='image/png', name='logo.png'):
         content = png_bytes() if content_type == 'image/png' else b'%PDF-1.4\n%%EOF\n'

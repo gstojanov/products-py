@@ -11,8 +11,9 @@ from django.db.models import QuerySet
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
-from rest_framework.test import APIRequestFactory
+from rest_framework.test import APIClient, APIRequestFactory, force_authenticate
 
+from apps.accounts.testing import TEST_SUPERUSER
 from apps.attachments.api.admin_views import AttachmentAdminViewSet
 from apps.attachments.api.public_views import AttachmentPublicViewSet
 from apps.attachments.models import Attachment
@@ -34,11 +35,14 @@ PDF_BYTES = b'%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n'
 def upload(content, name='logo.png', client_type='image/png', **fields):
     data = {'file': SimpleUploadedFile(name, content, content_type=client_type), **fields}
     request = factory.post('/api/v1/admin/attachments/', data, format='multipart')
+    force_authenticate(request, user=TEST_SUPERUSER)
     return AttachmentAdminViewSet.as_view({'post': 'create'})(request)
 
 
 def admin_get(pk):
-    return AttachmentAdminViewSet.as_view({'get': 'retrieve'})(factory.get(f'/x/{pk}/'), pk=pk)
+    request = factory.get(f'/x/{pk}/')
+    force_authenticate(request, user=TEST_SUPERUSER)
+    return AttachmentAdminViewSet.as_view({'get': 'retrieve'})(request, pk=pk)
 
 
 def public_get(pk):
@@ -47,11 +51,14 @@ def public_get(pk):
 
 def patch(pk, data):
     request = factory.patch(f'/x/{pk}/', data, format='json')
+    force_authenticate(request, user=TEST_SUPERUSER)
     return AttachmentAdminViewSet.as_view({'patch': 'partial_update'})(request, pk=pk)
 
 
 def delete(pk):
-    return AttachmentAdminViewSet.as_view({'delete': 'destroy'})(factory.delete(f'/x/{pk}/'), pk=pk)
+    request = factory.delete(f'/x/{pk}/')
+    force_authenticate(request, user=TEST_SUPERUSER)
+    return AttachmentAdminViewSet.as_view({'delete': 'destroy'})(request, pk=pk)
 
 
 class AttachmentTestCase(TestCase):
@@ -131,6 +138,7 @@ class AttachmentCreateTests(AttachmentTestCase):
 
     def test_missing_file_is_400(self):
         request = factory.post('/api/v1/admin/attachments/', {'name': 'x'}, format='multipart')
+        force_authenticate(request, user=TEST_SUPERUSER)
         response = AttachmentAdminViewSet.as_view({'post': 'create'})(request)
 
         self.assertEqual(response.status_code, 400)
@@ -191,8 +199,9 @@ class AttachmentUpdateTests(AttachmentTestCase):
 
     def test_put_is_not_allowed(self):
         attachment = self.create_attachment()
-        response = self.client.put(f'/api/v1/admin/attachments/{attachment.id}/',
-                                   {'name': 'x', 'version': 1}, content_type='application/json')
+        client = APIClient()
+        client.force_authenticate(user=TEST_SUPERUSER)
+        response = client.put(f'/api/v1/admin/attachments/{attachment.id}/', {'name': 'x', 'version': 1}, format='json')
         self.assertEqual(response.status_code, 405)
 
     def test_stale_version_is_409(self):

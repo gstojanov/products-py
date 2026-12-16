@@ -5,6 +5,7 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from apps.accounts.permissions import IsProductAdmin
 from apps.attachments.models import ALLOWED_FILE_TYPES, Attachment
 from apps.catalog.api.product_queries import category_context, products_with_details
 from apps.catalog.api.product_serializers import (
@@ -45,6 +46,7 @@ class ProductAdminViewSet(viewsets.ViewSet):
     """Admin: create, change, list and delete products; add / remove attachments."""
 
     lookup_value_converter = 'int'
+    permission_classes = [IsProductAdmin]
     pagination_class = StandardPagination
 
     def product_response(self, product_id, status_code=status.HTTP_200_OK):

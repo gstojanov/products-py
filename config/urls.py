@@ -12,6 +12,9 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 urlpatterns = [
     path('admin/', admin.site.urls),
 
+    # Authentication (JWT)
+    path('api/v1/auth/', include('apps.accounts.api.urls')),
+
     # Admin API
     path('api/v1/admin/', include('apps.attachments.api.admin_urls')),
     path('api/v1/admin/', include('apps.catalog.api.admin_urls')),

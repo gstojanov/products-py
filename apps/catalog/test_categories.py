@@ -5,7 +5,9 @@ from unittest import mock
 
 from django.db import connection, transaction
 from django.test import TestCase, TransactionTestCase
-from rest_framework.test import APIRequestFactory
+from rest_framework.test import APIRequestFactory, force_authenticate
+
+from apps.accounts.testing import TEST_SUPERUSER
 
 from apps.catalog.api.category_admin_views import CategoryAdminViewSet
 from apps.catalog.api.category_public_views import CategoryPublicViewSet
@@ -33,6 +35,7 @@ class IsolatedCategoryCacheMixin:
 
 def put_category(pk, data):
     request = APIRequestFactory().put(f'/api/v1/admin/categories/{pk}/', data, format='json')
+    force_authenticate(request, user=TEST_SUPERUSER)
     return CategoryAdminViewSet.as_view({'put': 'update'})(request, pk=pk)
 
 
@@ -150,6 +153,7 @@ class CategoryAdminUpdateTests(CategoryTestCase):
 
 def post_category(data):
     request = APIRequestFactory().post('/api/v1/admin/categories/', data, format='json')
+    force_authenticate(request, user=TEST_SUPERUSER)
     return CategoryAdminViewSet.as_view({'post': 'create'})(request)
 
 
@@ -199,6 +203,7 @@ class CategoryAdminUpdateResponseTests(CategoryCommittedTestCase):
 
 def get_category(pk):
     request = APIRequestFactory().get(f'/api/v1/admin/categories/{pk}/')
+    force_authenticate(request, user=TEST_SUPERUSER)
     return CategoryAdminViewSet.as_view({'get': 'retrieve'})(request, pk=pk)
 
 
@@ -258,6 +263,7 @@ class CategoryPublicTreeTests(CategoryTestCase):
 
 def delete_category(pk):
     request = APIRequestFactory().delete(f'/api/v1/admin/categories/{pk}/')
+    force_authenticate(request, user=TEST_SUPERUSER)
     return CategoryAdminViewSet.as_view({'delete': 'destroy'})(request, pk=pk)
 
 
